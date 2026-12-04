@@ -24,13 +24,13 @@ In Claude Desktop: click + next to the prompt box, then Plugins, Add marketplace
 
 - **Reads** the limit figures Claude Code already has for the session (the same ones the status line gets). Nothing is fetched.
 - **Checks** whether `~/.usagepeek/usage.json` exists and was written in the last 6 hours. That file belongs to the UsagePeek AI desktop app, which draws its own bar when its "Bar in Claude Desktop" setting is on; while it does, this bar hides so you never see two. The file's contents are not read.
-- **Runs** one command, only when you click "UsagePeek" in the bar: it opens https://usagepeek.com/claude-code in your browser (`explorer.exe` on Windows).
+- **Runs** nothing. The "UsagePeek" link in the bar is a plain link to https://usagepeek.com/claude-code.
 - **Shows** a one-time notice when a limit crosses 90%.
 - **Sends** nothing. No analytics, no network requests.
 
 ## Want more?
 
-[UsagePeek AI](https://usagepeek.com/claude-code) keeps your limits in the Windows tray and the macOS menu bar all the time, not only inside Claude Code, warns you before you hit them, and can reopen Claude Desktop when a limit resets.
+[UsagePeek AI](https://usagepeek.com/claude-code) keeps your limits beside the Windows clock all day, not only inside Claude Code, adds the per-model caps, warns you at 80% and 95%, and brings your Claude Code projects back when a limit resets. Free for 7 days, then a one-time purchase.
 
 ## License
 

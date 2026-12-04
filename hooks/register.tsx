@@ -156,7 +156,6 @@ export const register: Register = on => {
 
     const now = await $.clock.now()
     const rows: Row[] = shown.map(l => ({ label: KINDS[l.kind] ?? l.kind, pct: l.pct, reset: countdown(l.resetsAt, now) }))
-    const open = () => $.process.run(openCmd(SITE), { timeoutMs: 10000 }).then(() => undefined, () => undefined)
 
     if (e.surface === 'terminal') {
       const { Box, Text } = $.ui.resolve(e)
@@ -181,7 +180,7 @@ export const register: Register = on => {
         <Box flexDirection="row" flexWrap="nowrap" overflow="hidden" flexShrink={1} minWidth={0} alignItems="center" columnGap="md">
           <Box key="brand" flexDirection="row" alignItems="center" columnGap="xs">
             <Svg source={LOGO} alt="UsagePeek" width={14} height={14} />
-            <Markdown key="open" text={`[UsagePeek](${SITE})`} dimColor onLinkPress={open} pressableLinks={[SITE]} />
+            <Markdown key="open" text={`[UsagePeek](${SITE})`} dimColor />
           </Box>
           {rows.map(r => {
             const t = tier(r.pct)
@@ -208,7 +207,3 @@ export const register: Register = on => {
   })
 }
 
-// The command that opens a page in the default browser on this machine.
-function openCmd(url: string): string[] {
-  return ['explorer.exe', url]
-}

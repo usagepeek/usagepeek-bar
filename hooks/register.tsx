@@ -43,9 +43,9 @@ function countdown(iso: string | null, now: number): string {
   if (!(ms > 0)) return '0m'
   const mins = Math.floor(ms / 60000)
   if (mins >= 1440) return `${Math.floor(mins / 1440)}d ${Math.floor((mins % 1440) / 60)}h`
-  const h = Math.floor(mins / 60)
+  const hours = Math.floor(mins / 60)
   const m = mins % 60
-  return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`
+  return hours > 0 ? `${hours}h ${String(m).padStart(2, '0')}m` : `${m}m`
 }
 
 function keep(rate: SessionRateLimit[]): Limit[] {
@@ -123,8 +123,31 @@ async function take($: EngineInterface, rate: SessionRateLimit[], toast: boolean
   await update($, limits, () => shown)
 }
 
+// The person's choices, kept across sessions in $.store; a read while drawing
+// redraws the bar when they change.
+type Prefs = { isOn: boolean; resets: boolean; bars: boolean }
+const DEFAULTS: Prefs = { isOn: true, resets: true, bars: true }
+const PREFS_KEY = 'prefs'
+const SETTINGS = 'usagepeek-bar-settings'
+const COMMAND = 'usagepeek-bar'
+
+async function prefs($: EngineInterface): Promise<Prefs> {
+  const stored = (await $.store.get(PREFS_KEY)) as Partial<Prefs> | undefined
+  return { ...DEFAULTS, ...(stored ?? {}) }
+}
+
+async function setPref($: EngineInterface, change: Partial<Prefs>): Promise<void> {
+  await $.store.set(PREFS_KEY, { ...(await prefs($)), ...change })
+}
+
+async function openSettings($: EngineInterface): Promise<void> {
+  await $.ui.open({ id: SETTINGS, title: 'UsagePeek Bar' })
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    await $.command.register({ name: COMMAND, description: 'UsagePeek Bar settings: on, off, or open the settings' })
+
     const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
     const sep = home?.includes('\\') ? '\\' : '/'
     const path = home ? `${home.replace(/[\\/]+$/, '')}${sep}.usagepeek${sep}usage.json` : null
@@ -148,17 +171,50 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('command.run', { command: COMMAND }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+    if (arg === 'on' || arg === 'off') {
+      await setPref($, { isOn: arg === 'on' })
+      return { text: `UsagePeek Bar is ${arg}.` }
+    }
+    await openSettings($)
+    return { text: 'UsagePeek Bar settings opened.' }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: SETTINGS }, async ($, e) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const p = await prefs($)
+    const flip = (k: keyof Prefs) => () => setPref($, { [k]: !p[k] })
+    const row = (k: keyof Prefs, label: string) => (
+      <Box key={k} flexDirection="row" columnGap={1} alignItems="center">
+        <Button key={`toggle-${k}`} label={p[k] ? 'On' : 'Off'} variant={p[k] ? 'primary' : 'secondary'} onPress={flip(k)} />
+        <Text>{label}</Text>
+      </Box>
+    )
+    return (
+      <Box flexDirection="column" rowGap={1}>
+        {row('isOn', 'Show the bar above the prompt')}
+        {row('resets', 'Time left to each reset')}
+        {row('bars', 'Little bars (Claude Desktop)')}
+        <Text dimColor>Turned off, bring it back with /{COMMAND} on.</Text>
+        <Text dimColor>Limits all day beside the Windows clock, alerts at 80% and 95%: UsagePeek AI, {SITE}</Text>
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const shown = await read($, limits)
     await read($, minute)
-    if (shown.length === 0 || (await read($, isAppBar))) return next(e)
+    const p = await prefs($)
+    if (!p.isOn || shown.length === 0 || (await read($, isAppBar))) return next(e)
+    const settings = () => openSettings($)
 
     const now = await $.clock.now()
-    const rows: Row[] = shown.map(l => ({ label: KINDS[l.kind] ?? l.kind, pct: l.pct, reset: countdown(l.resetsAt, now) }))
+    const rows: Row[] = shown.map(l => ({ label: KINDS[l.kind] ?? l.kind, pct: l.pct, reset: p.resets ? countdown(l.resetsAt, now) : '' }))
 
     if (e.surface === 'terminal') {
-      const { Box, Text } = $.ui.resolve(e)
+      const { Box, Button, Text } = $.ui.resolve(e)
       return (
         <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
           {rows.map(r => (
@@ -169,14 +225,16 @@ export const register: Register = on => {
             </Box>
           ))}
           <Text dimColor>UsagePeek</Text>
+          <Button key="settings" label="⚙" plain dimColor onPress={settings} />
         </Box>
       )
     }
 
-    const { Box, Markdown, Text, Svg } = $.ui.resolve(e)
-    const room = fit(rows, e.props.bodyColumns)
+    const { Box, Button, Markdown, Text, Svg } = $.ui.resolve(e)
+    const fits = fit(rows, e.props.bodyColumns)
+    const room = { bars: fits.bars && p.bars, resets: fits.resets }
     return (
-      <Box key="bar" flexDirection="row" alignItems="center" columnGap="md" width="100%">
+      <Box key="bar" flexDirection="row" alignItems="center" justifyContent="space-between" columnGap="md" width="100%">
         <Box flexDirection="row" flexWrap="nowrap" overflow="hidden" flexShrink={1} minWidth={0} alignItems="center" columnGap="md">
           <Box key="brand" flexDirection="row" alignItems="center" columnGap="xs">
             <Svg source={LOGO} alt="UsagePeek" width={14} height={14} />
@@ -201,6 +259,11 @@ export const register: Register = on => {
               </Box>
             )
           })}
+        </Box>
+        {/* The gear shows while the pointer is on the bar (no key: its hover
+            answers to the nearest keyed Box, the whole bar). */}
+        <Box display="none" hover={{ display: 'flex' }}>
+          <Button key="settings" label="⚙️" dimColor onPress={settings} />
         </Box>
       </Box>
     )

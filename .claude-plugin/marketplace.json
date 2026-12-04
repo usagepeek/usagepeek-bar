@@ -1,0 +1,6 @@
+{
+  "name": "usagepeek-bar",
+  "description": "UsagePeek Bar: your Claude Code limits above the prompt, free.",
+  "owner": { "name": "UsagePeek AI", "email": "support@usagepeek.com" },
+  "plugins": [{ "name": "usagepeek-bar", "source": "./" }]
+}

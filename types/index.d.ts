@@ -12,6 +12,12 @@ export type Limit = { kind: string; pct: number; resetsAt: string | null }
 // continue; none on a stop stored before it was noted.
 export type Pause = { kind: string; resetsAt: string; at: number; isFar: boolean; isHeld: boolean; sessionId?: string }
 
+// Background agents a usage limit stopped (a workflow runs its own again
+// shortly after the reset): when that limit resets, and the conversation they
+// ran in (as Pause's `sessionId`). The bar says so until the reset, or until
+// a subagent runs again; nothing is sent for it.
+export type AgentWait = { resetsAt: string; sessionId?: string }
+
 declare module 'claude-code' {
   interface PluginState {
     'usagepeek-bar': {
@@ -25,6 +31,8 @@ declare module 'claude-code' {
       // Automatic continues in a row, this bar's and UsagePeek AI's, since a
       // turn nobody automated.
       autoCount: number
+      // Background agents a limit stopped, until it resets.
+      agentWait: AgentWait | null
       // Bumped on every settings change: $.store does not redraw a drawing
       // that read it, $.state does.
       rev: number

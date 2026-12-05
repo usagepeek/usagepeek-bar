@@ -232,6 +232,7 @@ function stopped(on: any, opts: Opts = {}) {
   on('classic.SessionStart', () => ({}))
   on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
   on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
+  on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
   return { clock, sent, toasts }
 }
 
@@ -1354,4 +1355,157 @@ test('minimized before the first answer, the settings pane says when the limits 
   const glance = await $.ui.mount({ ...widget, props: { ...widget.props, placement: 'widget' } })
   expect((await glance.findAll({ type: 'Text' })).map(t => t.text)).toEqual(["Limits show after Claude's first answer, on a Pro, Max or Ultra plan."])
   await glance.unmount()
+})
+
+// Background agents a limit stopped (a workflow's): the bar says so until the
+// reset, and sends nothing, as the workflow runs them again on its own.
+async function agentsShow($: any, surface: 'desktop' | 'terminal' = 'desktop'): Promise<string | undefined> {
+  const ui = await $.ui.mount({ ...BAND, surface })
+  const text = (await ui.find({ type: 'Text', text: /^Agents/ }))?.text
+  await ui.unmount()
+  return text
+}
+
+test('a limit that stops background agents shows until it resets, in the bar and the settings, and sends nothing', { timeoutMs: 20000 }, async ($, on) => {
+  const { clock, sent } = stopped(on, { prefs: { autoContinue: true } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+
+  for (const surface of ['desktop', 'terminal'] as const) {
+    expect(await agentsShow($, surface)).toBe('Agents paused: resets in 10m')
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ key: 'auto' })).toBeFalsy()
+    await ui.unmount()
+  }
+  const pane = await $.ui.mount(PANE('desktop'))
+  expect((await pane.find({ type: 'Text', text: /^Agents/ }))?.text).toBe('Agents paused: resets in 10m')
+  expect(await pane.find({ key: 'pane-auto' })).toBeFalsy()
+  await pane.unmount()
+
+  await clock.advance(10 * MIN)
+  expect(await agentsShow($)).toBeUndefined()
+  await clock.advance(30 * MIN)
+  expect(sent).toEqual([])
+})
+
+test('agents running again end the notice before the reset; an agent run that ends in an error does not', { timeoutMs: 20000 }, async ($, on) => {
+  const { clock, sent } = stopped(on, { prefs: { autoContinue: true } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ends = (agentId: string | undefined, reason: 'answer' | 'error' | 'aborted') =>
+    $.turn.complete({ answer: '', durationMs: 1000, isAborted: reason === 'aborted', turnId: `${agentId}-end`, agentId, reason })
+
+  // The stopped agent's own end (in an error) and the main conversation's
+  // turns leave it.
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+  await ends('wf-1', 'error')
+  await $.turn.start({ text: 'how is it going?', turnId: 'me' })
+  await ends(undefined, 'answer')
+  expect(await agentsShow($)).toBe('Agents paused: resets in 10m')
+  // An agent's run that ends otherwise: they get through again.
+  await ends('wf-2', 'aborted')
+  expect(await agentsShow($)).toBeUndefined()
+
+  // An agent's run starting (the workflow running them again) ends it too.
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-3' })
+  expect(await agentsShow($)).toBe('Agents paused: resets in 10m')
+  await $.turn.start({ text: 'retry', turnId: 'wf-3-again', agentId: 'wf-3' })
+  expect(await agentsShow($)).toBeUndefined()
+  await clock.advance(30 * MIN)
+  expect(sent).toEqual([])
+})
+
+test("the main conversation's stop shows first, and waiting agents once it is gone", { timeoutMs: 20000 }, async ($, on) => {
+  const { clock, sent } = stopped(on, { prefs: { autoContinue: true } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.StopFailure({ error: 'rate_limit' })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^Continues in/ }))?.text).toBe('Continues in 15m')
+  expect(await ui.find({ type: 'Text', text: /^Agents/ })).toBeFalsy()
+  // Cancel: the agents still wait.
+  await ui.press(AUTO)
+  await ui.unmount()
+  expect(await agentsShow($)).toBe('Agents paused: resets in 10m')
+  await clock.advance(30 * MIN)
+  expect(sent).toEqual([])
+})
+
+test('agents a limit a day or more away stopped, or no full window, show nothing', { timeoutMs: 20000 }, async ($, on) => {
+  let rate = [{ kind: 'seven_day', percentUsed: 100, resetsAt: new Date(T0 + 3 * 24 * 60 * MIN).toISOString() }]
+  const { clock, sent } = stopped(on, { prefs: { autoContinue: true }, rate: () => rate })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+  expect((await band($)).some(t => /Agents|Limit/.test(t))).toBe(false)
+
+  rate = [{ kind: 'five_hour', percentUsed: 60, resetsAt: new Date(T0 + 10 * MIN).toISOString() }]
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-2' })
+  expect((await band($)).some(t => /Agents|Limit/.test(t))).toBe(false)
+  await clock.advance(30 * MIN)
+  expect(sent).toEqual([])
+})
+
+test('agents stopped on both windows wait for the later reset', { timeoutMs: 20000 }, async ($, on) => {
+  let weekly = 100
+  const { clock } = stopped(on, {
+    rate: () => [
+      { kind: 'five_hour', percentUsed: 100, resetsAt: new Date(T0 + 10 * MIN).toISOString() },
+      { kind: 'seven_day', percentUsed: weekly, resetsAt: new Date(T0 + 10 * 60 * MIN).toISOString() },
+    ],
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+  expect(await agentsShow($)).toBe('Agents paused: resets in 10h 00m')
+  // A later stop timed by the session window alone keeps the later reset.
+  weekly = 97
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-2' })
+  await clock.advance(15 * MIN)
+  expect(await agentsShow($)).toBe('Agents paused: resets in 9h 45m')
+})
+
+test('a /clear or another conversation drops waiting agents; a resume of this one keeps them', { timeoutMs: 20000 }, async ($, on) => {
+  stopped(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1', session_id: 'this' })
+  await $.classic.SessionStart({ source: 'resume', session_id: 'this' } as any)
+  expect(await agentsShow($)).toBe('Agents paused: resets in 10m')
+  await $.classic.SessionStart({ source: 'resume', session_id: 'another' } as any)
+  expect(await agentsShow($)).toBeUndefined()
+
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-2', session_id: 'another' })
+  expect(await agentsShow($)).toBe('Agents paused: resets in 10m')
+  await $.classic.SessionStart({ source: 'clear', session_id: 'cleared' } as any)
+  expect(await agentsShow($)).toBeUndefined()
+})
+
+test("while UsagePeek AI draws its bar, waiting agents show there, and here once that bar is gone", { timeoutMs: 20000 }, async ($, on) => {
+  let fetchedAt: number | null = T0 - MIN
+  const { clock, sent } = stopped(on, { prefs: { autoContinue: true }, plugins: () => BOTH_ON, fetchedAt: () => fetchedAt })
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+  expect(await band($)).toEqual(['engine'])
+  const pane = await $.ui.mount(PANE('desktop'))
+  expect(await pane.find({ type: 'Text', text: /^Agents/ })).toBeFalsy()
+  await pane.unmount()
+
+  // UsagePeek AI's bar turned off in the app (its file goes).
+  fetchedAt = null
+  await clock.advance(20 * 1000)
+  expect(await agentsShow($)).toBe('Agents paused: resets in 9m')
+  await clock.advance(30 * MIN)
+  expect(sent).toEqual([])
+})
+
+test('with the bar off, waiting agents show nothing, and turning it off drops them', { timeoutMs: 20000 }, async ($, on) => {
+  stopped(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+  expect(await agentsShow($)).toBe('Agents paused: resets in 10m')
+  await $.command.run({ command: 'usagepeek-bar', args: 'off' } as any)
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-2' })
+  await $.command.run({ command: 'usagepeek-bar', args: 'on' } as any)
+  expect(await agentsShow($)).toBeUndefined()
 })

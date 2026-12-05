@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
-import type { Limit, Pause } from '../types'
+import type { AgentWait, Limit, Pause } from '../types'
 
 // UsagePeek Bar: the session (5-hour) and weekly limits Claude Code itself
 // reports after each answer, in a slim bar above the prompt. It reads nothing
@@ -21,6 +21,13 @@ import type { Limit, Pause } from '../types'
 // click. The app's plugin holds the stops it keeps out of sight the same way,
 // so neither sends on its own a stop the other showed: a Cancel in either bar
 // stands, and the message never goes twice.
+//
+// A limit that stops background agents (a workflow's, or one the Agent tool
+// ran in the background) shows too, until it resets or an agent runs again,
+// and nothing is sent for it: a workflow runs its waiting agents again on its
+// own shortly after the reset, and any other agent's stop reaches the main
+// conversation, which then stops on the same limit (or already had), and that
+// stop is the one continued. Like a stop, it shows in whichever bar shows.
 
 const limits = atom({ plugin: 'usagepeek-bar', key: 'limits' } as const, [] as Limit[])
 const minute = atom({ plugin: 'usagepeek-bar', key: 'minute' } as const, 0)
@@ -28,6 +35,7 @@ const isAppBar = atom({ plugin: 'usagepeek-bar', key: 'isAppBar' } as const, fal
 const pause = atom({ plugin: 'usagepeek-bar', key: 'pause' } as const, null as Pause | null)
 const rev = atom({ plugin: 'usagepeek-bar', key: 'rev' } as const, 0)
 const autoCount = atom({ plugin: 'usagepeek-bar', key: 'autoCount' } as const, 0)
+const agentWait = atom({ plugin: 'usagepeek-bar', key: 'agentWait' } as const, null as AgentWait | null)
 
 // The plugin's own page on the web: what it does and how to install it.
 const SITE = 'https://usagepeek.com/claude-code#free-bar'
@@ -241,6 +249,16 @@ async function swap($: EngineInterface, p: Pause, change: Pause | null): Promise
   return isSame
 }
 
+// Whether background agents a limit stopped still wait for its reset.
+function isWaiting(wait: AgentWait | null, now: number): boolean {
+  return wait !== null && now < Date.parse(wait.resetsAt)
+}
+
+// Agents get through again: none waits for a limit any more.
+async function dropAgentWait($: EngineInterface): Promise<void> {
+  if ((await read($, agentWait)) !== null) await update($, agentWait, () => null)
+}
+
 // Woken past the reset: Claude Code's own continue goes first on waking, so
 // this one waits GRACE_MS more, or asks at once if that lands past STALE_MS.
 async function wake($: EngineInterface, now: number): Promise<void> {
@@ -311,10 +329,14 @@ function rowsOf(shown: Limit[], now: number, resets: boolean): Row[] {
 }
 
 // A limit stopped the last turn: what happens next, and the one action that
-// fits it.
+// fits it. With no such stop, background agents a limit stopped show until it
+// resets, with nothing to press.
 type PauseView = { text: string; action: { label: string; onPress: () => unknown } | null }
-function pauseView($: EngineInterface, stop: Pause | null, p: Prefs, now: number): PauseView {
-  if (stop === null) return { text: '', action: null }
+function pauseView($: EngineInterface, stop: Pause | null, wait: AgentWait | null, p: Prefs, now: number): PauseView {
+  if (stop === null) {
+    if (wait === null || !isWaiting(wait, now)) return { text: '', action: null }
+    return { text: `Agents paused: resets in ${left(Date.parse(wait.resetsAt) - now)}`, action: null }
+  }
   if (p.autoContinue && !stop.isFar && !stop.isHeld) {
     return { text: `Continues in ${left(stop.at - now)}`, action: { label: 'Cancel', onPress: () => update($, pause, () => null) } }
   }
@@ -347,8 +369,11 @@ async function prefs($: EngineInterface): Promise<Prefs> {
 
 async function setPref($: EngineInterface, change: Partial<Prefs>): Promise<void> {
   await $.store.set(PREFS_KEY, { ...(await prefs($)), ...change })
-  // With the bar off no stop is kept, from this moment.
-  if (change.isOn === false) await update($, pause, () => null)
+  // With the bar off no stop is kept, from this moment, nor agents waiting.
+  if (change.isOn === false) {
+    await update($, pause, () => null)
+    await dropAgentWait($)
+  }
   await update($, rev, n => n + 1)
 }
 
@@ -384,6 +409,9 @@ async function tick($: EngineInterface, path: string | null): Promise<void> {
   if (m !== (await read($, minute))) await update($, minute, () => m)
   const isOn = await appBarIsOn($, path)
   if (isOn !== null && isOn !== (await read($, isAppBar))) await update($, isAppBar, () => isOn)
+  // Background agents a limit stopped wait no longer once it resets.
+  const wait = await read($, agentWait)
+  if (wait !== null && !isWaiting(wait, now)) await update($, agentWait, cur => (cur?.resetsAt === wait.resetsAt ? null : cur))
   if (await read($, isAppBar)) {
     const p = await read($, pause)
     if (p !== null && !p.isHeld) await swap($, p, { ...p, isHeld: true })
@@ -412,14 +440,17 @@ export const register: Register = on => {
   // cleared conversation has nothing left to continue, and neither has one the
   // stop was not made in (a /resume or a fork into another): the stop goes,
   // and the count of automatic ones with it. One kept with no conversation
-  // (stored before it was noted) stays.
+  // (stored before it was noted) stays. Background agents a limit stopped go
+  // the same way: the bar shows them for the conversation they ran in.
   on('classic.SessionStart', async ($, e, next) => {
     try {
-      const made = (await read($, pause))?.sessionId
-      if (e.source === 'clear' || (made && typeof e.session_id === 'string' && e.session_id !== '' && e.session_id !== made)) {
+      const isElsewhere = (id: string | undefined) => !!id && typeof e.session_id === 'string' && e.session_id !== '' && e.session_id !== id
+      if (e.source === 'clear' || isElsewhere((await read($, pause))?.sessionId)) {
         await update($, pause, () => null)
         await update($, autoCount, () => 0)
       }
+      const wait = await read($, agentWait)
+      if (wait !== null && (e.source === 'clear' || isElsewhere(wait.sessionId))) await update($, agentWait, () => null)
       await take($, (await $.session.usage()).rateLimits, false)
       await tick($, usagePath((await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))))
     } catch {
@@ -439,15 +470,25 @@ export const register: Register = on => {
   // the start when it cannot go on its own: UsagePeek AI's bar shows in this
   // one's place (the stop is out of sight here), or MAX_AUTO automatic
   // continues went in a row.
+  // A limit that stopped a subagent's run (a workflow's agent, a background
+  // agent) is only shown, and nothing is sent for it. A workflow waits for a
+  // reset up to a day away, as auto-continue does, then runs its agents
+  // again; past that its agents fail, and the main conversation hears of it.
   on('classic.StopFailure', async ($, e, next) => {
-    if (e.error === 'rate_limit' && e.agent_id === undefined && (await prefs($)).isOn) {
+    if (e.error === 'rate_limit' && (await prefs($)).isOn) {
       try {
         const stop = stoppedBy((await $.session.usage()).rateLimits, await $.clock.now())
-        if (stop) {
+        if (stop && e.agent_id === undefined) {
           const path = usagePath((await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')))
           const isOutOfSight = (await appBarIsOn($, path)) ?? (await read($, isAppBar))
           const isHeld = isOutOfSight || (await read($, autoCount)) >= MAX_AUTO
           await update($, pause, () => ({ ...stop, isHeld, ...(e.session_id ? { sessionId: e.session_id } : {}) }))
+        } else if (stop && !stop.isFar) {
+          // Agents stopped on two windows wait for the later reset.
+          const wait: AgentWait = { resetsAt: stop.resetsAt, ...(e.session_id ? { sessionId: e.session_id } : {}) }
+          await update($, agentWait, cur =>
+            cur !== null && cur.sessionId === wait.sessionId && Date.parse(cur.resetsAt) > Date.parse(wait.resetsAt) ? cur : wait,
+          )
         }
       } catch {
         // No reading to time it by: nothing to keep.
@@ -461,12 +502,22 @@ export const register: Register = on => {
   // The three in a row count both plugins' messages: this bar's own was
   // counted when it went, UsagePeek AI's counts here, and any other turn
   // starts the count over.
+  // A subagent's run starting (a workflow running its agents again after the
+  // reset) ends the wait of the agents a limit stopped; one the limit refuses
+  // at once shows it again.
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       if ((await read($, pause)) !== null) await update($, pause, () => null)
       if (e.text === appPrompt) await update($, autoCount, n => n + 1)
       else if (e.text !== PROMPT && (await read($, autoCount)) !== 0) await update($, autoCount, () => 0)
-    }
+    } else await dropAgentWait($)
+    return next(e)
+  })
+
+  // A subagent's run that a limit stopped ends in an error, as does one
+  // another error ended: any other end means agents get through again.
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId !== undefined && e.reason !== 'error') await dropAgentWait($)
     return next(e)
   })
 
@@ -497,7 +548,7 @@ export const register: Register = on => {
     // While UsagePeek AI's bar shows in this one's place, a stop is not this
     // one's to send: the pane says so instead of when it would go.
     const isApp = await read($, isAppBar)
-    const status: PauseView = isApp ? { text: '', action: null } : pauseView($, await read($, pause), p, now)
+    const status: PauseView = isApp ? { text: '', action: null } : pauseView($, await read($, pause), await read($, agentWait), p, now)
     const width = Math.max(30, Math.min(e.props.bodyColumns || 72, 88))
 
     // Minimized on the desktop: what reads at a glance, as clicks may not reach it.
@@ -661,7 +712,7 @@ export const register: Register = on => {
 
     const now = await $.clock.now()
     const rows = rowsOf(shown, now, p.resets)
-    const { text: pauseText, action } = pauseView($, await read($, pause), p, now)
+    const { text: pauseText, action } = pauseView($, await read($, pause), await read($, agentWait), p, now)
     const note = [pauseText, action?.label].filter(Boolean).join(' ')
 
     if (e.surface === 'terminal') {

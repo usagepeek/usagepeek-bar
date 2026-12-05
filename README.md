@@ -2,7 +2,7 @@
 
 Your Claude Code session (5-hour) and weekly limits in a slim bar above the prompt, with the time left until each one resets. Green under 50%, amber from 50%, red past 80%. Free, from the makers of [UsagePeek AI](https://usagepeek.com/claude-code).
 
-Works in the Claude Code terminal and in the Code tab of Claude Desktop, on Windows, macOS and Linux. It needs a Claude Pro, Max or Ultra subscription: Claude Code only reports limits for those plans, and the bar appears after the first answer of a session.
+Works in the Claude Code terminal and in the Code tab of Claude Desktop, on Windows, macOS and Linux. It needs Claude Code 2.1.331 or later and a Claude Pro, Max or Ultra subscription: Claude Code only reports limits for those plans, and the bar appears after the first answer of a session.
 
 ## Install
 
@@ -20,22 +20,46 @@ claude plugin install usagepeek-bar --marketplace usagepeek/usagepeek-bar
 
 In Claude Desktop: click + next to the prompt box, then Plugins, Add marketplace with `usagepeek/usagepeek-bar`, then Add plugin.
 
+## Auto-continue
+
+When a usage limit stops Claude in the middle of a task, the bar says so. Turn on auto-continue (click **Auto-continue** right there, or in the settings) and, five minutes after that limit resets, the bar asks Claude to pick the task back up where it stopped. It sends this, once per stop:
+
+> Your usage limit has reset (message sent by UsagePeek Bar). Continue the task you were working on when the limit stopped you, from where you left off. If it is already done, say so in one line and stop. If you need a decision from me, ask and wait: I may be away.
+
+- Claude Code already continues on its own: at the reset in the terminal, about a minute after it in Claude Desktop. The bar is the backstop for when that does not happen. If a turn starts first (Claude Code's own, or you typing), the bar stands down.
+- It only acts on a session or weekly limit at 95% or more that resets within a day. A stop for credits or a spending cap is left alone.
+- It waits for your click instead, showing **Limit reset** with **Continue**, when the reset was more than half an hour ago (say the computer slept through it), when there is text in the prompt box, or after three automatic continues in a row (this bar's or UsagePeek AI's) with no other turn in between. Woken a little after the reset, it still goes, five minutes after waking.
+- Until it sends, the bar shows when, with **Cancel** to skip that one.
+- It works while the bar is on; with the bar off it holds nothing and sends nothing. While UsagePeek AI's own bar shows in its place, this one sends nothing and UsagePeek AI's setting decides (UsagePeek AI 1.21 or later). If the bar showing changes while a stop waits (UsagePeek AI's own bar comes up or goes away), the stop waits for your click.
+- The session has to stay open: the bar lives in the running Claude Code session.
+- Off until you turn it on.
+
 ## Settings
 
-Click the ⚙ at the right of the bar (in Claude Desktop it shows when the pointer is on the bar), or type `/usagepeek-bar`. You can turn the bar off, hide the reset countdowns and hide the little bars. Turned off, bring it back with `/usagepeek-bar on`. Your choices are kept across sessions.
+Click the ⚙ at the right of the bar (in Claude Desktop it shows when the pointer is on the bar), or type `/usagepeek-bar`. The settings show your limits right now and let you turn the bar off, hide the reset countdowns, hide the little bars, turn off the heads-up at 90%, and turn auto-continue on or off. Your choices are kept across sessions. Where no settings pane can open, `/usagepeek-bar off` and `/usagepeek-bar on` turn the bar off and back on.
 
 ## What it reads, runs and sends
 
 - **Reads** the limit figures Claude Code already has for the session (the same ones the status line gets). Nothing is fetched.
-- **Checks** whether `~/.usagepeek/usage.json` exists and was written in the last 6 hours. That file belongs to the UsagePeek AI desktop app, which draws its own bar when its "Bar in Claude Desktop" setting is on; while it does, this bar hides so you never see two. The file's contents are not read.
+- **Checks** whether UsagePeek AI's own bar is on in the session: its plugin is on in Claude Code's list of loaded plugins, and `~/.usagepeek/usage.json` holds a reading from the last 6 hours. It reads two things in that file and nothing else: the `fetched_at` time, and the message UsagePeek AI sends when a limit resets, so its continues count toward the three in a row. That file belongs to the UsagePeek AI desktop app, which draws its own bar when its "Bar in Claude Desktop" setting is on; while it does, this bar steps aside, auto-continue included, so you never see two and the message never goes twice.
+- **Looks** at the prompt box only when auto-continue is about to send, to leave a draft of yours alone, and right before sending asks the session whether it is still busy. What it finds in the box is not kept or sent anywhere.
 - **Runs** nothing. The "UsagePeek" link in the bar is a plain link to https://usagepeek.com/claude-code.
-- **Shows** a one-time notice when a limit crosses 90%.
+- **Shows** a notice when a limit crosses 90% (you can turn it off), and one when auto-continue sends its message.
+- **Types** the message above into the session, once per stop: on its own only with auto-continue on, or when you click **Continue**. Claude reads it as if you typed it, and that turn counts against your limits.
 - **Keeps** your settings in Claude Code's own plugin storage on your computer.
-- **Sends** nothing. No analytics, no network requests.
+- **Sends** no data anywhere: no analytics, no network requests. The only thing it sends is the message above, into your own session.
+
+## Troubleshooting
+
+- **No bar:** it appears after Claude's first answer in a session, on a Pro, Max or Ultra plan. Check that the plugin is enabled (`/plugin` in the terminal; in Claude Desktop, + next to the prompt box, then Plugins) and that the bar is on (`/usagepeek-bar on`). While UsagePeek AI draws its own bar, this one hides.
+- **A limit reads 0% with no countdown:** its reset time passed and the window started over. The new figure comes with Claude's next answer.
+- **Auto-continue did not send:** it waits for your click when the reset was more than half an hour ago (say the computer slept through it), when the prompt box had text, after three in a row, or when UsagePeek AI's bar came up or went away while the stop waited; the bar then shows **Limit reset** with **Continue**. It never acts on a weekly limit more than a day from its reset. It sends nothing while the bar is off, or while UsagePeek AI's bar shows in its place (then UsagePeek AI's setting decides).
+
+Questions, or a security report: support@usagepeek.com
 
 ## Want more?
 
-[UsagePeek AI](https://usagepeek.com/claude-code) keeps your limits beside the Windows clock all day, not only inside Claude Code, adds the per-model caps, warns you at 80% and 95%, and brings your Claude Code projects back when a limit resets. Free for 7 days, then a one-time purchase.
+[UsagePeek AI](https://usagepeek.com/claude-code) for Windows keeps your limits beside the clock all day, not only inside Claude Code, adds the per-model caps, warns you at 80% and 95%, and brings back the Claude Code projects you queue when your session limit resets, even ones you closed.
 
 ## License
 

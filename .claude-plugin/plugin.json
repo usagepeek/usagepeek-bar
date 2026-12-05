@@ -1,7 +1,7 @@
 {
   "name": "usagepeek-bar",
-  "version": "0.2.0",
-  "description": "Your Claude Code session (5-hour) and weekly limits in a slim bar above the prompt, with reset countdowns. Free, by UsagePeek AI.",
+  "version": "0.3.0",
+  "description": "Your Claude Code session (5-hour) and weekly limits in a slim bar above the prompt, with reset countdowns and optional auto-continue when a limit resets. Free, by UsagePeek AI.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "UsagePeek AI",
@@ -11,5 +11,5 @@
   "homepage": "https://usagepeek.com/claude-code",
   "repository": "https://github.com/usagepeek/usagepeek-bar",
   "license": "MIT",
-  "keywords": ["mod", "ui", "usage", "rate-limits", "status"]
+  "keywords": ["mod", "ui", "usage", "rate-limits", "status", "auto-continue"]
 }

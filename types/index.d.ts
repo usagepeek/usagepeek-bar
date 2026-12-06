@@ -12,7 +12,7 @@ export type Limit = { kind: string; pct: number; resetsAt: string | null }
 // continue; none on a stop stored before it was noted.
 export type Pause = { kind: string; resetsAt: string; at: number; isFar: boolean; isHeld: boolean; sessionId?: string }
 
-// Background agents a usage limit stopped (a workflow runs its own again
+// Background agents a usage limit stopped (a workflow may run its own again
 // shortly after the reset): when that limit resets, and the conversation they
 // ran in (as Pause's `sessionId`). The bar says so until the reset, or until
 // a subagent runs again; nothing is sent for it.

@@ -24,10 +24,12 @@ import type { AgentWait, Limit, Pause } from '../types'
 //
 // A limit that stops background agents (a workflow's, or one the Agent tool
 // ran in the background) shows too, until it resets or an agent runs again,
-// and nothing is sent for it: a workflow runs its waiting agents again on its
-// own shortly after the reset, and any other agent's stop reaches the main
-// conversation, which then stops on the same limit (or already had), and that
-// stop is the one continued. Like a stop, it shows in whichever bar shows.
+// and nothing is sent for it. While Claude Code's own continue at the limit
+// is on, a workflow can wait for a reset within a day and run its agents
+// again shortly after it. Otherwise they fail, and their stop, like any other
+// agent's, reaches the main conversation, which then stops on the same limit
+// (or already had), and that stop is the one continued. Like a stop, it shows
+// in whichever bar shows.
 
 const limits = atom({ plugin: 'usagepeek-bar', key: 'limits' } as const, [] as Limit[])
 const minute = atom({ plugin: 'usagepeek-bar', key: 'minute' } as const, 0)
@@ -36,6 +38,22 @@ const pause = atom({ plugin: 'usagepeek-bar', key: 'pause' } as const, null as P
 const rev = atom({ plugin: 'usagepeek-bar', key: 'rev' } as const, 0)
 const autoCount = atom({ plugin: 'usagepeek-bar', key: 'autoCount' } as const, 0)
 const agentWait = atom({ plugin: 'usagepeek-bar', key: 'agentWait' } as const, null as AgentWait | null)
+
+// The subagent runs this session started (a workflow's agents, the Agent
+// tool's), by agent id, the latest RUNS_KEPT: a limit that refuses one of
+// them is what shows. The engine's own forks (a compaction, memory
+// extraction, a plugin's model call) carry an agent id too, but start no run,
+// and there is no agent to wait for. A reload starts the list over.
+const agentRuns = new Set<string>()
+const RUNS_KEPT = 500
+function noteRun(agentId: string): void {
+  agentRuns.delete(agentId)
+  agentRuns.add(agentId)
+  for (const old of agentRuns) {
+    if (agentRuns.size <= RUNS_KEPT) break
+    agentRuns.delete(old)
+  }
+}
 
 // The plugin's own page on the web: what it does and how to install it.
 const SITE = 'https://usagepeek.com/claude-code#free-bar'
@@ -335,7 +353,7 @@ type PauseView = { text: string; action: { label: string; onPress: () => unknown
 function pauseView($: EngineInterface, stop: Pause | null, wait: AgentWait | null, p: Prefs, now: number): PauseView {
   if (stop === null) {
     if (wait === null || !isWaiting(wait, now)) return { text: '', action: null }
-    return { text: `Agents paused: resets in ${left(Date.parse(wait.resetsAt) - now)}`, action: null }
+    return { text: `Agents stopped: resets in ${left(Date.parse(wait.resetsAt) - now)}`, action: null }
   }
   if (p.autoContinue && !stop.isFar && !stop.isHeld) {
     return { text: `Continues in ${left(stop.at - now)}`, action: { label: 'Cancel', onPress: () => update($, pause, () => null) } }
@@ -471,10 +489,14 @@ export const register: Register = on => {
   // one's place (the stop is out of sight here), or MAX_AUTO automatic
   // continues went in a row.
   // A limit that stopped a subagent's run (a workflow's agent, a background
-  // agent) is only shown, and nothing is sent for it. A workflow waits for a
-  // reset up to a day away, as auto-continue does, then runs its agents
-  // again; past that its agents fail, and the main conversation hears of it.
+  // agent) is only shown, and nothing is sent for it. While Claude Code's own
+  // continue at the limit is on, a workflow can wait for a reset up to a day
+  // away, as auto-continue does, then run its agents again; otherwise its
+  // agents fail, and the main conversation hears of it. A refusal under an
+  // agent id no run started with (one of the engine's own forks) shows
+  // nothing.
   on('classic.StopFailure', async ($, e, next) => {
+    const isRun = e.agent_id !== undefined && agentRuns.has(e.agent_id)
     if (e.error === 'rate_limit' && (await prefs($)).isOn) {
       try {
         const stop = stoppedBy((await $.session.usage()).rateLimits, await $.clock.now())
@@ -483,7 +505,7 @@ export const register: Register = on => {
           const isOutOfSight = (await appBarIsOn($, path)) ?? (await read($, isAppBar))
           const isHeld = isOutOfSight || (await read($, autoCount)) >= MAX_AUTO
           await update($, pause, () => ({ ...stop, isHeld, ...(e.session_id ? { sessionId: e.session_id } : {}) }))
-        } else if (stop && !stop.isFar) {
+        } else if (stop && !stop.isFar && isRun) {
           // Agents stopped on two windows wait for the later reset.
           const wait: AgentWait = { resetsAt: stop.resetsAt, ...(e.session_id ? { sessionId: e.session_id } : {}) }
           await update($, agentWait, cur =>
@@ -503,21 +525,15 @@ export const register: Register = on => {
   // counted when it went, UsagePeek AI's counts here, and any other turn
   // starts the count over.
   // A subagent's run starting (a workflow running its agents again after the
-  // reset) ends the wait of the agents a limit stopped; one the limit refuses
-  // at once shows it again.
+  // reset) ends the wait of the agents a limit stopped, and is noted as a run:
+  // one the limit refuses at once shows it again.
   on('turn.start', async ($, e, next) => {
+    if (e.agentId !== undefined) noteRun(e.agentId)
     if (e.agentId === undefined) {
       if ((await read($, pause)) !== null) await update($, pause, () => null)
       if (e.text === appPrompt) await update($, autoCount, n => n + 1)
       else if (e.text !== PROMPT && (await read($, autoCount)) !== 0) await update($, autoCount, () => 0)
     } else await dropAgentWait($)
-    return next(e)
-  })
-
-  // A subagent's run that a limit stopped ends in an error, as does one
-  // another error ended: any other end means agents get through again.
-  on('turn.complete', async ($, e, next) => {
-    if (e.agentId !== undefined && e.reason !== 'error') await dropAgentWait($)
     return next(e)
   })
 

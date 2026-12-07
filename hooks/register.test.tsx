@@ -1438,6 +1438,11 @@ test("a refusal under an agent id no run started with (one of the engine's own f
   // A compaction or a plugin's model call, refused once the window is full.
   await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'fork-1' })
   expect(await agentsShow($)).toBeUndefined()
+  // Also once runs have started and ended: only a run's own id counts.
+  await runAgents($, 'wf-0')
+  await $.turn.complete({ answer: '', durationMs: 1000, isAborted: false, turnId: 'wf-0-end', agentId: 'wf-0', reason: 'answer' })
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'fork-2' })
+  expect(await agentsShow($)).toBeUndefined()
   // A run that started shows, also when its stop and its end come together.
   await runAgents($, 'wf-1')
   const stopping = $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })

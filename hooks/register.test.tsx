@@ -164,6 +164,9 @@ const APP_PROMPT =
 
 type Opts = {
   prefs?: unknown
+  // The plugin's store, held by the test, which may write it as another
+  // session does; the kit's own when not given.
+  store?: Record<string, unknown>
   // UsagePeek AI's file, holding a reading this old.
   app?: { age: number }
   // Or, for a file that changes as the test runs: when its reading was
@@ -188,7 +191,14 @@ type Opts = {
 
 function stopped(on: any, opts: Opts = {}) {
   const clock = mock.clock(on, { now: T0 })
-  mock.store(on, opts.prefs ? { prefs: opts.prefs } : {})
+  const store = opts.store
+  if (store) {
+    on('store.get', (_: unknown, e: any) => ({ value: store[e.key] }))
+    on('store.set', (_: unknown, e: any) => {
+      store[e.key] = e.value
+      return { value: { isSet: true, version: 1 } }
+    })
+  } else mock.store(on, opts.prefs ? { prefs: opts.prefs } : {})
   mock.env(on, { USERPROFILE: 'C:\\Users\\me' })
   const sent: string[] = []
   const toasts: string[] = []
@@ -1453,6 +1463,17 @@ test("a refusal under an agent id no run started with (one of the engine's own f
   expect(sent).toEqual([])
 })
 
+test('only the latest 500 agent runs count: a refusal of an older one shows nothing', { timeoutMs: 60000 }, async ($, on) => {
+  stopped(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // 501 runs: the first is no longer kept.
+  await runAgents($, ...Array.from({ length: 501 }, (_, i) => `wf-${i}`))
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-0' })
+  expect(await agentsShow($)).toBeUndefined()
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-500' })
+  expect(await agentsShow($)).toBe('Agents stopped: resets in 10m')
+})
+
 test("the main conversation's stop shows first, and waiting agents once it is gone", { timeoutMs: 20000 }, async ($, on) => {
   const { clock, sent } = stopped(on, { prefs: { autoContinue: true } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -1535,11 +1556,13 @@ test("while UsagePeek AI draws its bar, waiting agents show there, and here once
   const pane = await $.ui.mount(PANE('desktop'))
   expect(await pane.find({ type: 'Text', text: /^Agents/ })).toBeFalsy()
   await pane.unmount()
+  // A minute on, while that bar shows: the agents still wait.
+  await clock.advance(MIN)
 
   // UsagePeek AI's bar turned off in the app (its file goes).
   fetchedAt = null
   await clock.advance(20 * 1000)
-  expect(await agentsShow($)).toBe('Agents stopped: resets in 9m')
+  expect(await agentsShow($)).toBe('Agents stopped: resets in 8m')
   await clock.advance(30 * MIN)
   expect(sent).toEqual([])
 })
@@ -1554,4 +1577,33 @@ test('with the bar off, waiting agents show nothing, and turning it off drops th
   await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-2' })
   await $.command.run({ command: 'usagepeek-bar', args: 'on' } as any)
   expect(await agentsShow($)).toBeUndefined()
+})
+
+test('the bar turned off in another session drops waiting agents here at the next tick', { timeoutMs: 20000 }, async ($, on) => {
+  const store: Record<string, unknown> = {}
+  const { clock } = stopped(on, { store })
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await runAgents($, 'wf-1')
+  await $.classic.StopFailure({ error: 'rate_limit', agent_id: 'wf-1' })
+  expect(await agentsShow($)).toBe('Agents stopped: resets in 10m')
+
+  // The settings are shared, the session's state is not: another session
+  // writes them, with no word to this one, which reads them at its next tick.
+  store.prefs = { isOn: false }
+  await clock.advance(MIN)
+  expect(await band($)).toEqual(['engine'])
+  let pane = await $.ui.mount(PANE('desktop'))
+  expect(await pane.find({ type: 'Text', text: /^Agents/ })).toBeFalsy()
+  await pane.unmount()
+
+  // Turned on again before the reset: the agents' wait is gone, here too.
+  await $.command.run({ command: 'usagepeek-bar', args: 'on' } as any)
+  expect(await agentsShow($)).toBeUndefined()
+  pane = await $.ui.mount(PANE('desktop'))
+  expect(await pane.find({ type: 'Text', text: /^Agents/ })).toBeFalsy()
+  await pane.unmount()
 })

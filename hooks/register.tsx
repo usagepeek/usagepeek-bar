@@ -436,7 +436,12 @@ async function tick($: EngineInterface, path: string | null): Promise<void> {
   }
   if ((await read($, limits)).length === 0) await take($, (await $.session.usage()).rateLimits, false)
   if (await isActive($)) await settle($, now, path)
-  else if (!(await prefs($)).isOn && (await read($, pause)) !== null) await update($, pause, () => null)
+  else if (!(await prefs($)).isOn) {
+    // Turned off, here or in another session (the settings are shared, this
+    // session's state is not): no stop is kept, nor agents waiting.
+    if ((await read($, pause)) !== null) await update($, pause, () => null)
+    await dropAgentWait($)
+  }
 }
 
 export const register: Register = on => {

@@ -57,6 +57,10 @@ function noteRun(agentId: string): void {
 
 // The plugin's own page on the web: what it does and how to install it.
 const SITE = 'https://usagepeek.com/claude-code#free-bar'
+// UsagePeek AI's page in the Microsoft Store, which the settings offer. The
+// cid is a campaign label with nothing about the person: the Store's reports
+// count the visits and purchases that came from these settings.
+const APP_STORE = 'https://apps.microsoft.com/detail/9NNZK4V8CZM0?cid=usagepeek-bar-settings'
 
 // Claude Code continues a stopped session on its own, at the reset in the
 // terminal and about a minute after it in Claude Desktop. This one goes later,
@@ -400,6 +404,18 @@ async function openSettings($: EngineInterface): Promise<boolean> {
   return opened?.isPlaced === true
 }
 
+// UsagePeek AI is a Windows app, and what it does for Claude Code (resuming
+// queued projects, its own bar) reaches only sessions that run on Windows
+// itself. The settings offer it there and where the engine leaves the platform
+// out; not on macOS, Linux, WSL or any other system ('unknown' is never
+// Windows), nor while its own bar shows in this one's place (that person has
+// it).
+async function offersApp($: EngineInterface, isApp: boolean): Promise<boolean> {
+  if (isApp) return false
+  const platform = (await $.session.info().catch(() => null))?.platform
+  return platform === undefined || platform === 'windows'
+}
+
 function usagePath(home: string | undefined): string | null {
   if (!home) return null
   const sep = home.includes('\\') ? '\\' : '/'
@@ -619,6 +635,7 @@ export const register: Register = on => {
         {text.toUpperCase()}
       </Text>
     )
+    const offer = await offersApp($, isApp)
 
     return (
       <Box flexDirection="column" rowGap="lg" width={width}>
@@ -705,6 +722,21 @@ export const register: Register = on => {
             </Text>
           </Box>
         </Box>
+
+        {offer && (
+          <Box key="app" flexDirection="column" rowGap="sm">
+            {heading('UsagePeek AI')}
+            <Box flexDirection="column" rowGap="md" borderStyle="round" borderDimColor padding="md">
+              <Box flexDirection="column" rowGap="xs">
+                <Text weight="medium">Want the full experience? Get the Windows app.</Text>
+                <Text size="footnote" dimColor>
+                  It keeps your limits beside the clock all day, not only inside Claude Code, adds the per-model caps your plan has, warns you at 80% and 95%, and brings back the Claude Code projects you queue when your session limit resets, even ones you closed.
+                </Text>
+              </Box>
+              <Link href={APP_STORE} label="Get UsagePeek AI from the Microsoft Store" />
+            </Box>
+          </Box>
+        )}
 
         <Box key="foot" flexDirection="column" rowGap="xs">
           <Box flexDirection="row" flexWrap="wrap" columnGap="md" alignItems="center">

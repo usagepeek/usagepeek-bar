@@ -37,14 +37,14 @@ When a usage limit stops Claude in the middle of a task, the bar says so. Turn o
 
 ## Settings
 
-Click the ⚙ at the right of the bar (in Claude Desktop it shows when the pointer is on the bar), or type `/usagepeek-bar`. The settings show your limits right now and let you turn the bar off, hide the reset countdowns, hide the little bars, turn off the heads-up at 90%, and turn auto-continue on or off. Your choices are kept across sessions. Where no settings pane can open, `/usagepeek-bar off` and `/usagepeek-bar on` turn the bar off and back on.
+Click the ⚙ at the right of the bar (in Claude Desktop it shows when the pointer is on the bar), or type `/usagepeek-bar`. The settings show your limits right now and let you turn the bar off, hide the reset countdowns, hide the little bars, turn off the heads-up at 90%, and turn auto-continue on or off. On Windows (not under WSL) they also offer UsagePeek AI, the desktop app, with a link to its Microsoft Store page. Your choices are kept across sessions. Where no settings pane can open, `/usagepeek-bar off` and `/usagepeek-bar on` turn the bar off and back on.
 
 ## What it reads, runs and sends
 
 - **Reads** the limit figures Claude Code already has for the session (the same ones the status line gets). Nothing is fetched.
 - **Checks** whether UsagePeek AI's own bar is on in the session: its plugin is on in Claude Code's list of loaded plugins, and `~/.usagepeek/usage.json` holds a reading from the last 6 hours. It reads two things in that file and nothing else: the `fetched_at` time, and the message UsagePeek AI sends when a limit resets, so its continues count toward the three in a row. That file belongs to the UsagePeek AI desktop app, which draws its own bar when its "Bar in Claude Desktop" setting is on; while it does, this bar steps aside, auto-continue included, so you never see two and the message never goes twice.
 - **Looks** at the prompt box only when auto-continue is about to send, to leave a draft of yours alone, and right before sending asks the session whether it is still busy. What it finds in the box is not kept or sent anywhere.
-- **Runs** nothing. The "UsagePeek" link in the bar is a plain link to https://usagepeek.com/claude-code.
+- **Runs** nothing. Its links are plain links. "UsagePeek" in the bar goes to https://usagepeek.com/claude-code. The settings link to the source on GitHub, to usagepeek.com, and on Windows to UsagePeek AI's Microsoft Store page, https://apps.microsoft.com/detail/9NNZK4V8CZM0?cid=usagepeek-bar-settings (the cid is a campaign label with nothing about you: the Store's reports count the visits and purchases that came from these settings).
 - **Shows** a notice when a limit crosses 90% (you can turn it off), and one when auto-continue sends its message.
 - **Types** the message above into the session, once per stop: on its own only with auto-continue on, or when you click **Continue**. Claude reads it as if you typed it, and that turn counts against your limits.
 - **Keeps** your settings in Claude Code's own plugin storage on your computer.
@@ -60,7 +60,7 @@ Questions, or a security report: support@usagepeek.com
 
 ## Want more?
 
-[UsagePeek AI](https://usagepeek.com/claude-code) for Windows keeps your limits beside the clock all day, not only inside Claude Code, adds the per-model caps, warns you at 80% and 95%, and brings back the Claude Code projects you queue when your session limit resets, even ones you closed.
+[UsagePeek AI](https://usagepeek.com/claude-code) for Windows keeps your limits beside the clock all day, not only inside Claude Code, adds the per-model caps your plan has, warns you at 80% and 95%, and brings back the Claude Code projects you queue when your session limit resets, even ones you closed.
 
 ## License
 

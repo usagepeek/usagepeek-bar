@@ -134,6 +134,69 @@ test('the settings pane shows the limits now and turns the bar off', async ($, o
   await back.unmount()
 })
 
+const STORE = 'https://apps.microsoft.com/detail/9NNZK4V8CZM0?cid=usagepeek-bar-settings'
+// The settings' link to it (a Link carries no key: it has no press).
+const OFFER = { type: 'Link', text: /Microsoft Store/ }
+
+test('on Windows the settings offer UsagePeek AI, with a link to its Store page', async ($, on) => {
+  engine(on, { rate: RATE })
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'windows' } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const pane = await $.ui.mount(PANE(surface))
+    expect((await pane.find(OFFER))?.props.href).toBe(STORE)
+    expect((await pane.find({ type: 'Text', text: /full experience/ }))?.text).toBe('Want the full experience? Get the Windows app.')
+    await pane.unmount()
+  }
+
+  // Minimized: what reads at a glance, and no offer.
+  const glance = await $.ui.mount({ ...PANE('desktop'), props: { ...PANE('desktop').props, placement: 'widget' } })
+  expect(await glance.find(OFFER)).toBeFalsy()
+  await glance.unmount()
+})
+
+test('the offer shows on Windows itself, not on macOS, Linux, WSL or another system', async ($, on) => {
+  let info: () => any = () => ({ value: { transcriptPath: '' } })
+  engine(on, { rate: RATE })
+  on('session.info', () => info())
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const offered = async () => {
+    const pane = await $.ui.mount(PANE('desktop'))
+    const link = await pane.find(OFFER)
+    await pane.unmount()
+    return !!link
+  }
+  // WSL is Linux under Windows, whose Claude Code projects the app does not
+  // reach; 'unknown' is a system the engine does not know, never Windows.
+  for (const platform of ['macos', 'linux', 'wsl', 'unknown']) {
+    info = () => ({ value: { transcriptPath: '', platform } })
+    expect(await offered(), platform).toBe(false)
+  }
+  // Where the platform is left out (a hook answering session.info whole), or
+  // session.info fails, nothing says it is not Windows.
+  for (const platform of ['windows', undefined]) {
+    info = () => ({ value: { transcriptPath: '', ...(platform ? { platform } : {}) } })
+    expect(await offered(), String(platform)).toBe(true)
+  }
+  info = () => {
+    throw new Error('session.info failed')
+  }
+  expect(await offered(), 'session.info fails').toBe(true)
+})
+
+test('no offer while UsagePeek AI draws its own bar', async ($, on) => {
+  engine(on, { rate: RATE, appFile: true })
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'windows' } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const pane = await $.ui.mount(PANE('desktop'))
+  expect(await pane.find({ type: 'Text', text: /instead of this one/ })).toBeTruthy()
+  expect(await pane.find(OFFER)).toBeFalsy()
+  await pane.unmount()
+})
+
 test('after /clear the bar comes back at once', async ($, on) => {
   engine(on, { rate: RATE })
   await $.classic.SessionStart({ source: 'clear' } as any)

@@ -20,6 +20,17 @@ claude plugin install usagepeek-bar --marketplace usagepeek/usagepeek-bar
 
 In Claude Desktop: click + next to the prompt box, then Plugins, Add marketplace with `usagepeek/usagepeek-bar`, then Add plugin.
 
+## UsagePeek AI
+
+> [!TIP]
+> **Want the full experience? Get the Windows app.**
+>
+> It keeps your limits beside the clock all day, not only inside Claude Code, adds the per-model caps your plan has, warns you at 80% and 95%, and brings back the Claude Code projects you queue when your session limit resets, even ones you closed.
+>
+> [Get UsagePeek AI from the Microsoft Store](https://apps.microsoft.com/detail/9NNZK4V8CZM0?cid=usagepeek-bar-readme) · [usagepeek.com](https://usagepeek.com/claude-code)
+
+On Windows, the bar's settings end with this same card (not under WSL, and not while UsagePeek AI's own bar shows in this one's place).
+
 ## Auto-continue
 
 When a usage limit stops Claude in the middle of a task, the bar says so. Turn on auto-continue (click **Auto-continue** right there, or in the settings) and, five minutes after that limit resets, the bar asks Claude to pick the task back up where it stopped. It sends this, once per stop:
@@ -37,7 +48,7 @@ When a usage limit stops Claude in the middle of a task, the bar says so. Turn o
 
 ## Settings
 
-Click the ⚙ at the right of the bar (in Claude Desktop it shows when the pointer is on the bar), or type `/usagepeek-bar`. The settings show your limits right now and let you turn the bar off, hide the reset countdowns, hide the little bars, turn off the heads-up at 90%, and turn auto-continue on or off. On Windows (not under WSL) they also offer UsagePeek AI, the desktop app, with a link to its Microsoft Store page. Your choices are kept across sessions. Where no settings pane can open, `/usagepeek-bar off` and `/usagepeek-bar on` turn the bar off and back on.
+Click the ⚙ at the right of the bar (in Claude Desktop it shows when the pointer is on the bar), or type `/usagepeek-bar`. The settings show your limits right now and let you turn the bar off, hide the reset countdowns, hide the little bars, turn off the heads-up at 90%, and turn auto-continue on or off. On Windows (not under WSL) they end with the [UsagePeek AI card](#usagepeek-ai): the desktop app, with a link to its Microsoft Store page. Your choices are kept across sessions. Where no settings pane can open, `/usagepeek-bar off` and `/usagepeek-bar on` turn the bar off and back on.
 
 ## What it reads, runs and sends
 
@@ -57,10 +68,6 @@ Click the ⚙ at the right of the bar (in Claude Desktop it shows when the point
 - **Auto-continue did not send:** it waits for your click when the reset was more than half an hour ago (say the computer slept through it), when the prompt box had text, after three in a row, or when UsagePeek AI's bar came up or went away while the stop waited; the bar then shows **Limit reset** with **Continue**. It never acts on a weekly limit more than a day from its reset. It sends nothing while the bar is off, or while UsagePeek AI's bar shows in its place (then UsagePeek AI's setting decides).
 
 Questions, or a security report: support@usagepeek.com
-
-## Want more?
-
-[UsagePeek AI](https://usagepeek.com/claude-code) for Windows keeps your limits beside the clock all day, not only inside Claude Code, adds the per-model caps your plan has, warns you at 80% and 95%, and brings back the Claude Code projects you queue when your session limit resets, even ones you closed.
 
 ## License
 

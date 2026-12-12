@@ -4,7 +4,7 @@
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://usagepeek.com/media/usagepeek-bar-desktop-poster.jpg"><img src="https://usagepeek.com/media/usagepeek-bar-desktop.gif" width="800" alt="UsagePeek Bar above the prompt in Claude Desktop: the session limit climbs past 90%, the bar shows Limit reached, Auto-continue is clicked, and after the reset Claude picks the task back up."></picture><br><sub>In Claude Desktop: a usage limit stops the task, one click arms auto-continue, and after the reset Claude picks the task back up (the wait is sped up). <a href="https://usagepeek.com/usagepeek-bar">More on the UsagePeek Bar page</a>.</sub></p>
 
-Works in the Claude Code terminal on Windows, macOS and Linux (an editor's integrated terminal included), and in the Code tab of Claude Desktop (not in its WSL sessions). Green under 50%, amber from 50%, red past 80%, and a heads-up when a limit passes 90%. It needs an up-to-date Claude Code (`claude update` in a terminal; Claude Desktop updates its own copy) and a Claude Pro, Max or Ultra subscription: Claude Code passes these limits to plugins and the status line only on those plans ([Claude Code docs](https://code.claude.com/docs/en/statusline#rate-limit-usage)), and the bar appears after the first answer of a session. It reads the figures Claude Code already has, so there is no account to create and no network request. Free, from the makers of [UsagePeek AI](https://usagepeek.com/claude-code).
+Works in the Claude Code terminal on Windows, macOS and Linux (an editor's integrated terminal included), and in the Code tab of Claude Desktop (not in its WSL sessions). Green under 50%, amber from 50%, red past 80%, and a heads-up when a limit passes 90%. It needs Claude Code 2.1.326 or later (`claude update` in a terminal; Claude Desktop updates its own copy) and a Claude Pro, Max or Ultra subscription: Claude Code passes these limits to plugins and the status line only on those plans ([Claude Code docs](https://code.claude.com/docs/en/statusline#rate-limit-usage)), and the bar appears after the first answer of a session. It reads the figures Claude Code already has, so there is no account to create and no network request. Free, from the makers of [UsagePeek AI](https://usagepeek.com/claude-code).
 
 ## Install
 
@@ -22,7 +22,7 @@ From a shell:
 claude plugin install usagepeek-bar --marketplace usagepeek/usagepeek-bar
 ```
 
-If `--marketplace` is not recognized, update Claude Code first (`claude update`). If the plugin does not load in a session that is already open, run `/reload-plugins`, or start a new session.
+UsagePeek Bar needs Claude Code 2.1.326 or later. Check with `claude --version`; if yours is older, or `--marketplace` is not recognized, run `claude update` first. If the plugin does not load in a session that is already open, run `/reload-plugins`, or start a new session.
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://usagepeek.com/media/usagepeek-bar-terminal-poster.jpg"><img src="https://usagepeek.com/media/usagepeek-bar-terminal.gif" width="800" alt="UsagePeek Bar in the Claude Code terminal: Session and Weekly usage drawn as blocks with the percent and the time to each reset, under Claude's output, then Limit reached with Auto-continue."></picture><br><sub>The same bar in the Claude Code terminal, drawn with blocks, with the same auto-continue.</sub></p>
 
